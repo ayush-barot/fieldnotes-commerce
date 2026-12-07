@@ -3,7 +3,6 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.openapi.docs import get_swagger_ui_html
-from swagger_ui_bundle import swagger_ui_path
 from sqlalchemy import text
 from . import auth, shop
 from .db import Base, engine
@@ -19,7 +18,7 @@ async def lifespan(app):
 app = FastAPI(title="Fieldnotes Commerce API",version="1.0.0",lifespan=lifespan,docs_url=None,redoc_url=None)
 app.include_router(auth.router)
 app.include_router(shop.router)
-app.mount("/swagger-assets",StaticFiles(directory=swagger_ui_path))
+app.mount("/swagger-assets",StaticFiles(packages=[("fastapi_offline", "static")]))
 
 @app.get("/docs",include_in_schema=False)
 def docs():
