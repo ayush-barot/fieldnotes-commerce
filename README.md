@@ -1,5 +1,9 @@
 # Fieldnotes — E-Commerce REST API
 
+**[Live Demo](https://fieldnotes-store-m7ky.onrender.com/)** · **[API Docs (Swagger)](https://fieldnotes-store-m7ky.onrender.com/docs)**
+
+The free demo may take 50 seconds or more to wake after inactivity.
+
 A full-stack e-commerce demo built with FastAPI and PostgreSQL, featuring a product catalog, JWT authentication, a shopping cart, checkout with stock validation, and order tracking.
 
 Fieldnotes is a working stationery store. Browse six seeded products, create an account, edit quantities, place a demo order and open order history. The storefront calls the same API exposed in Swagger. All prices are integer paise. Checkout records a demonstration purchase without taking payment.
