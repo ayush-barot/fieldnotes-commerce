@@ -1,6 +1,8 @@
 # Fieldnotes — E-Commerce REST API
 
-**[Live Demo](https://fieldnotes-store-m7ky.onrender.com/)** · **[API Docs (Swagger)](https://fieldnotes-store-m7ky.onrender.com/docs)**
+**[Live Demo](https://fieldnotes-store-m7ky.onrender.com/)** · **[Try the Products API (Swagger)](https://fieldnotes-store-m7ky.onrender.com/docs#/Catalog/products_api_products_get)**
+
+[![Fieldnotes storefront showing the stationery collection](docs/storefront.webp)](https://fieldnotes-store-m7ky.onrender.com/)
 
 The free demo may take 50 seconds or more to wake after inactivity.
 
