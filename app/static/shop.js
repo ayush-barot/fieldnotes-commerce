@@ -5,7 +5,7 @@ let products=[], filter='All', cart={items:[],total_paise:0}, token=sessionStora
 let busy=false, timer;
 function tell(message){
   clearTimeout(timer);
-  if($('panel').open){let error=$('message'); if(!error){error=document.createElement('p');error.id='message';error.className='error';error.role='alert';$('panelBody').prepend(error);}error.textContent=message;return;}
+  if ($('panel').open) { $('message').textContent = message; return; }
   $('notice').textContent=message;timer=setTimeout(()=>$('notice').textContent='',3500);
 }
 async function api(path,method='GET',data){
@@ -17,14 +17,98 @@ async function api(path,method='GET',data){
   }
   return result;
 }
-async function action(fn){if(busy)return;busy=true;try{await fn();}catch(e){tell(e.message);}finally{busy=false;}}
-function panel(title,html){$('panelTitle').textContent=title;$('panelBody').innerHTML=html;if(!$('panel').open)$('panel').showModal();}
-$('close').onclick=()=>$('panel').close();
-$('panel').addEventListener('close',()=>{pending=null;});
-function badge(){$('account').textContent=token?'Account':'Sign in';$('bag').textContent='Bag ('+cart.items.reduce((s,i)=>s+i.quantity,0)+')';}
+// A dismissed panel must stay dismissed when an outstanding request completes.
+let dismissal = 0;
+let activeRequest = 0;
+let view = '';
+let opener;
+
+async function action(fn) {
+  if (busy) return;
+  busy = true;
+  activeRequest = dismissal;
+  const dialog = $('panel');
+  dialog.setAttribute('aria-busy', 'true');
+  $('message').textContent = '';
+  try {
+    await fn();
+  } catch (error) {
+    tell(error.message);
+  } finally {
+    busy = false;
+    dialog.removeAttribute('aria-busy');
+  }
+}
+
+function panel(title, html, footer = '', nextView = 'auth') {
+  if (busy && activeRequest !== dismissal) return false;
+  const dialog = $('panel');
+  const changeView = !dialog.open || view !== nextView;
+  if (!dialog.open) opener = document.activeElement;
+  view = nextView;
+  dialog.dataset.view = view;
+  $('panelTitle').textContent = title;
+  $('panelBody').innerHTML = html;
+  $('panelFoot').innerHTML = footer;
+  $('panelFoot').hidden = !footer;
+  $('message').textContent = '';
+  if (!dialog.open) dialog.showModal();
+  if (changeView) {
+    $('panelBody').scrollTop = 0;
+    (view === 'auth' ? dialog.querySelector('input') : $('panelTitle')).focus();
+  }
+  return true;
+}
+
+function closePanel() {
+  dismissal++;
+  pending = null;
+  view = '';
+  $('panel').close();
+  const target = opener?.isConnected ? opener : $('bag');
+  target?.focus({preventScroll: true});
+}
+
+$('close').onclick = closePanel;
+$('panel').addEventListener('cancel', event => {
+  event.preventDefault();
+  closePanel();
+});
+$('panel').addEventListener('keydown', event => {
+  if (event.key !== 'Tab') return;
+  const controls = Array.from($('panel').querySelectorAll('button:enabled, input:enabled, a[href]'))
+    .filter(element => element.getClientRects().length);
+  const first = controls[0];
+  const last = controls[controls.length - 1];
+  const focused = document.activeElement;
+  if (event.shiftKey && (focused === first || !controls.includes(focused))) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && focused === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+});
+$('panel').addEventListener('click', event => {
+  if (event.target !== $('panel')) return;
+  const rect = $('panel').getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom) closePanel();
+});
+
+function itemCount(items) {
+  return items.reduce((sum, item) => sum + item.quantity, 0);
+}
+
+function badge() {
+  const count = itemCount(cart.items);
+  $('account').textContent = token ? 'Orders' : 'Sign in';
+  $('bagCount').textContent = count;
+  $('bag').setAttribute('aria-label', `Bag, ${count} ${count === 1 ? 'item' : 'items'}`);
+}
 function logout(){token=null;sessionStorage.removeItem('token');sessionStorage.removeItem('checkout');cart={items:[],total_paise:0};badge();}
 function authForm(newUser){
-  panel(newUser?'Create an account':'Sign in', '<form id="auth"><label>Email<input type="email" name="email" required autocomplete="email"></label><label>Password<input type="password" name="password" minlength="8" maxlength="128" required autocomplete="'+(newUser?'new-password':'current-password')+'"></label><div class="actions"><button class="primary">'+(newUser?'Create account':'Sign in')+'</button><button type="button" id="toggle">'+(newUser?'Already registered?':'Create account')+'</button></div></form>');
+  if (!panel(newUser?'Create an account':'Sign in', '<form id="auth"><label>Email<input type="email" name="email" required autocomplete="email"></label><label>Password<input type="password" name="password" minlength="8" maxlength="128" required autocomplete="'+(newUser?'new-password':'current-password')+'"></label><div class="actions"><button class="primary">'+(newUser?'Create account':'Sign in')+'</button><button type="button" id="toggle">'+(newUser?'Already registered?':'Create account')+'</button></div></form>')) return;
   $('toggle').onclick=()=>authForm(!newUser);
   $('auth').onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));action(async()=>{
     const r=await api('auth/'+(newUser?'register':'login'),'POST',data);
@@ -39,21 +123,144 @@ function render(){
   const list=products.filter(p=>filter==='All'||p.category===filter);$('count').textContent=list.length+' products';
   $('products').innerHTML=list.map(p=>'<article><div aria-hidden="true" class="art '+esc(p.art)+'"><div class="object">'+esc(p.name)+'</div></div><h3>'+esc(p.name)+'</h3><p>'+esc(p.description)+'</p><div class="buy"><b>'+money(p.price_paise)+'</b><button data-add="'+p.id+'" '+(!p.stock?'disabled':'')+'>'+(!p.stock?'Sold out':'Add to bag')+'</button></div></article>').join('');
 }
-async function quantity(id,n){cart=await api('cart/'+id,'PUT',{quantity:n});sessionStorage.removeItem('checkout');badge();bag();}
-$('products').onclick=e=>{const b=e.target.closest('[data-add]');if(b)action(()=>protectedAction(()=>{const id=Number(b.dataset.add);return quantity(id,(cart.items.find(i=>i.product_id===id)?.quantity||0)+1);}));};
-function bag(){
-  panel('Your bag',cart.items.length?cart.items.map(i=>'<div class="line"><span>'+esc(i.name)+'<br><small>'+money(i.price_paise)+'</small></span><span><button aria-label="Decrease quantity" data-id="'+i.product_id+'" data-n="'+(i.quantity-1)+'">−</button> '+i.quantity+' <button aria-label="Increase quantity" data-id="'+i.product_id+'" data-n="'+(i.quantity+1)+'">+</button></span></div>').join('')+'<p class="line"><b>Total</b><b>'+money(cart.total_paise)+'</b></p><p class="muted">Demo checkout. No payment or delivery.</p><button class="primary" id="checkout">Place demo order</button>':'<p>Your bag is empty.</p>');
-  $('panelBody').querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>action(()=>quantity(Number(b.dataset.id),Number(b.dataset.n))));
-  if($('checkout'))$('checkout').onclick=()=>action(async()=>{
-    let id=sessionStorage.getItem('checkout')||crypto.randomUUID();sessionStorage.setItem('checkout',id);
-    const o=await api('orders','POST',{request_id:id});sessionStorage.removeItem('checkout');cart=await api('cart');badge();products=await api('products');render();
-    panel('Order placed','<p>Order #'+o.id+' · '+money(o.total_paise)+'</p><button id="history">View my orders</button>');$('history').onclick=()=>action(account);
-  });
+const continueButton = '<button type="button" data-continue>Continue shopping</button>';
+const bagIcon = $('bag').querySelector('svg').outerHTML;
+
+function emptyState(title, icon) {
+  return `<div class="empty-state"><span class="state-icon" aria-hidden="true">${icon}</span>
+    <h3>${title}</h3>${continueButton}</div>`;
 }
-async function account(){
-  const orders=await api('orders');panel('Your orders',(orders.length?orders.map(o=>'<section><div class="line"><b>Order #'+o.id+'</b><span>'+esc(o.status)+' · '+money(o.total_paise)+'</span></div><p>'+o.items.map(i=>esc(i.name)+' × '+i.quantity).join(', ')+'</p></section>').join(''):'<p>No orders yet.</p>')+'<button id="logout">Sign out</button>');
-  $('logout').onclick=()=>{logout();$('panel').close();};
+
+function thumbnail(line) {
+  const product = products.find(p => p.id === line.product_id);
+  return `<div class="art thumb ${esc(product?.art || 'book')}" aria-hidden="true">
+    <div class="object">${esc(line.name)}</div></div>`;
 }
-$('bag').onclick=()=>action(()=>protectedAction(async()=>{cart=await api('cart');badge();bag();}));
-$('account').onclick=()=>action(()=>protectedAction(account));
-action(async()=>{products=await api('products');render();badge();if(token){cart=await api('cart');badge();}});
+
+function cartLine(line) {
+  const product = products.find(p => p.id === line.product_id);
+  const name = esc(line.name);
+  const limit = Math.min(99, product?.stock ?? 99);
+  return `<li class="cart-line" data-product="${line.product_id}">
+    ${thumbnail(line)}
+    <div class="line-info">
+      ${product ? `<span class="category">${esc(product.category)}</span>` : ''}
+      <h3>${name}</h3><span class="unit">${money(line.price_paise)} each</span>
+      <div class="line-tools">
+        <div class="stepper" role="group" aria-label="Quantity for ${name}">
+          <button data-adjust="minus" aria-label="Decrease quantity of ${name}">−</button>
+          <span>${line.quantity}</span>
+          <button data-adjust="plus" aria-label="Increase quantity of ${name}" ${line.quantity >= limit ? 'disabled' : ''}>+</button>
+        </div>
+        <button class="remove" data-adjust="remove" aria-label="Remove ${name}">Remove</button>
+      </div>
+    </div>
+    <strong class="line-total" aria-label="Line total">${money(line.quantity * line.price_paise)}</strong>
+  </li>`;
+}
+
+function bag() {
+  if (!cart.items.length) return panel('Your bag', emptyState('Your bag is empty', bagIcon), '', 'bag');
+  const count = itemCount(cart.items);
+  const footer = `<div class="subtotal"><span>Subtotal</span><strong>${money(cart.total_paise)}</strong></div>
+    <p class="demo-note">Demo checkout. No payment or delivery.</p>
+    <div class="drawer-actions"><button class="primary" id="checkout">Place demo order</button>${continueButton}</div>`;
+  return panel('Your bag', `<p class="item-count">${count} ${count === 1 ? 'item' : 'items'}</p>
+    <ul class="cart-list">${cart.items.map(cartLine).join('')}</ul>`, footer, 'bag');
+}
+
+async function quantity(id, n, control) {
+  const oldPosition = cart.items.findIndex(i => i.product_id === id);
+  cart = await api('cart/' + id, 'PUT', {quantity: n});
+  sessionStorage.removeItem('checkout');
+  badge();
+  if (!bag()) return;
+  $('panelStatus').textContent = n ? `Quantity ${n}. Subtotal ${money(cart.total_paise)}.` : 'Item removed.';
+  const row = $('panelBody').querySelector(`[data-product="${id}"]`)
+    || $('panelBody').querySelectorAll('.cart-line')[Math.min(oldPosition, cart.items.length - 1)];
+  if (control) {
+    const target = row?.querySelector(`[data-adjust="${control}"]:enabled`)
+      || row?.querySelector('button:enabled') || $('panelBody').querySelector('[data-continue]');
+    target?.focus({preventScroll: true});
+  }
+}
+
+$('products').onclick = event => {
+  const button = event.target.closest('[data-add]');
+  if (!button) return;
+  const id = Number(button.dataset.add);
+  action(() => protectedAction(() => quantity(id, (cart.items.find(i => i.product_id === id)?.quantity || 0) + 1)));
+};
+
+function orderCard(order) {
+  const lines = order.items.map(line => `<li class="receipt-line">
+    ${thumbnail(line)}<div><strong>${esc(line.name)}</strong><span>Qty ${line.quantity} · ${money(line.price_paise)} each</span></div>
+    <b>${money(line.quantity * line.price_paise)}</b></li>`).join('');
+  return `<article class="order-card"><div class="order-heading">
+    <h3>Order #${order.id}</h3><span class="status">${esc(order.status)}</span></div>
+    <ul>${lines}</ul><div class="order-total"><span>Order total</span><strong>${money(order.total_paise)}</strong></div></article>`;
+}
+
+async function account() {
+  const orders = await api('orders');
+  const lookingAt = orders.length ? orders.map(orderCard).join('') : emptyState('No orders yet', bagIcon);
+  panel('Your orders', lookingAt, '<button class="signout" id="logout">Sign out</button>', 'orders');
+}
+
+async function checkout() {
+  const id = sessionStorage.getItem('checkout') || crypto.randomUUID();
+  sessionStorage.setItem('checkout', id);
+  const submit = $('checkout');
+  submit.textContent = 'Placing order…';
+  let order;
+  try {
+    order = await api('orders', 'POST', {request_id: id});
+  } finally {
+    submit.textContent = 'Place demo order';
+  }
+  sessionStorage.removeItem('checkout');
+  cart = {items: [], total_paise: 0};
+  badge();
+  const shown = panel('Order placed', `<div class="confirmation">
+    <span class="state-icon" aria-hidden="true">✓</span><h3>Thank you for your order.</h3>
+    <p>Demo checkout. No payment or delivery.</p></div>${orderCard(order)}`,
+    `<div class="drawer-actions"><button class="primary" id="history">View my orders</button>${continueButton}</div>`, 'confirmation');
+  if (!shown) tell(`Order #${order.id} placed.`);
+  products = await api('products');
+  render();
+}
+
+$('panel').addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.hasAttribute('data-continue')) return closePanel();
+  if (button.id === 'checkout') return action(checkout);
+  if (button.id === 'history') return action(account);
+  if (button.id === 'logout') {
+    if (busy) return;
+    logout();
+    return closePanel();
+  }
+  const control = button.dataset.adjust;
+  if (!control) return;
+  const id = Number(button.closest('[data-product]').dataset.product);
+  const line = cart.items.find(i => i.product_id === id);
+  const delta = control === 'plus' ? 1 : -1;
+  action(() => quantity(id, control === 'remove' ? 0 : line.quantity + delta, control));
+});
+
+$('bag').onclick = () => action(() => protectedAction(async () => {
+  cart = await api('cart');
+  badge();
+  bag();
+}));
+$('account').onclick = () => action(() => protectedAction(account));
+action(async () => {
+  products = await api('products');
+  render();
+  badge();
+  if (token) {
+    cart = await api('cart');
+    badge();
+  }
+});
