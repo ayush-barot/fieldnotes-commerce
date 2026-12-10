@@ -6,7 +6,7 @@ from sqlalchemy import select, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .auth import customer, admin
-from .db import database, User, Category, Product, Inventory, CartItem, Order, OrderItem
+from .db import database, User, Category, Product, Inventory, CartItem, Order, OrderItem, WishlistItem
 
 router = APIRouter(prefix="/api")
 class CategoryInput(BaseModel):
@@ -23,6 +23,7 @@ class Quantity(BaseModel):
 
 class Checkout(BaseModel):
     request_id: UUID
+    expected_total_paise: int | None = Field(default=None, ge=0)
 
 class Status(BaseModel):
     status: Literal["packed","shipped","delivered"]
@@ -61,10 +62,42 @@ def products(db: Session=Depends(database)):
 def lock_cart(db,user):
     db.scalar(select(User.id).where(User.id==user.id).with_for_update())
 
+@router.get("/wishlist", tags=["Wishlist"])
+def wishlist(user: User = Depends(customer), db: Session = Depends(database)):
+    return db.scalars(select(WishlistItem.product_id).where(WishlistItem.user_id == user.id)
+                      .order_by(WishlistItem.product_id)).all()
+
+@router.put("/wishlist/{product_id}", tags=["Wishlist"])
+def save_item(product_id: int, user: User = Depends(customer), db: Session = Depends(database)):
+    lock_cart(db, user)
+    if not db.get(Product, product_id):
+        raise HTTPException(404, "Product not found")
+    if not db.get(WishlistItem, (user.id, product_id)):
+        db.add(WishlistItem(user_id=user.id, product_id=product_id))
+    db.commit()
+    return {"saved": True}
+
+@router.delete("/wishlist/{product_id}", tags=["Wishlist"])
+def unsave_item(product_id: int, user: User = Depends(customer), db: Session = Depends(database)):
+    lock_cart(db, user)
+    db.execute(delete(WishlistItem).where(WishlistItem.user_id == user.id,
+                                           WishlistItem.product_id == product_id))
+    db.commit()
+    return {"saved": False}
+
+DELIVERY_FEE_PAISE = 4900
+FREE_DELIVERY_PAISE = 49900
+
+def pricing(subtotal):
+    delivery = DELIVERY_FEE_PAISE if 0 < subtotal < FREE_DELIVERY_PAISE else 0
+    return dict(subtotal_paise=subtotal, delivery_paise=delivery, total_paise=subtotal + delivery,
+                free_delivery_threshold_paise=FREE_DELIVERY_PAISE, standard_delivery_paise=DELIVERY_FEE_PAISE)
+
 def get_cart(db,user):
     rows = db.execute(select(CartItem,Product).join(Product).where(CartItem.user_id==user.id).order_by(Product.id))
     items = [dict(product_id=p.id,name=p.name,quantity=i.quantity,price_paise=p.price_paise) for i,p in rows]
-    return dict(items=items,total_paise=sum(i["price_paise"]*i["quantity"] for i in items))
+    subtotal = sum(i["price_paise"] * i["quantity"] for i in items)
+    return dict(items=items, total_paise=subtotal, pricing=pricing(subtotal))
 
 @router.get("/cart",tags=["Cart"])
 def cart(user: User=Depends(customer),db: Session=Depends(database)):
@@ -91,7 +124,9 @@ def set_quantity(product_id: int,data: Quantity,user: User=Depends(customer),db:
 
 def receipt(db,order):
     items = db.scalars(select(OrderItem).where(OrderItem.order_id==order.id).order_by(OrderItem.product_id)).all()
-    return dict(id=order.id,status=order.status,total_paise=order.total_paise,items=items)
+    subtotal = sum(line.price_paise * line.quantity for line in items)
+    return dict(id=order.id, status=order.status, total_paise=order.total_paise, items=items,
+                subtotal_paise=subtotal, delivery_paise=order.total_paise - subtotal)
 
 @router.post("/orders",tags=["Orders"])
 def checkout(data: Checkout,user: User=Depends(customer),db: Session=Depends(database)):
@@ -103,7 +138,10 @@ def checkout(data: Checkout,user: User=Depends(customer),db: Session=Depends(dat
     basket = get_cart(db,user)
     if not basket["items"]:
         raise HTTPException(409,"Your cart is empty")
-    order = Order(user_id=user.id,request_id=key,total_paise=basket["total_paise"])
+    total = basket["pricing"]["total_paise"]
+    if data.expected_total_paise is not None and data.expected_total_paise != total:
+        raise HTTPException(409, "Your bag total has changed. Refresh to review the latest price.")
+    order = Order(user_id=user.id,request_id=key,total_paise=total)
     db.add(order)
     db.flush()
     for line in basket["items"]:

@@ -38,6 +38,11 @@ class Inventory(Base):
     stock: Mapped[int]
     __table_args__ = (CheckConstraint("stock >= 0"),)
 
+class WishlistItem(Base):
+    __tablename__ = "wishlist_items"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), primary_key=True)
+
 class CartItem(Base):
     __tablename__ = "cart_items"
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"),primary_key=True)

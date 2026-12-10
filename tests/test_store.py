@@ -71,3 +71,35 @@ def test_stock_atomicity(client):
     assert stock[a]==1 and stock[b]==0
     assert len(client.get("/api/cart",headers=customer).json()["items"])==2
     assert client.get("/api/orders",headers=customer).json()==[]
+
+def test_shopping_pages_and_receipts(client):
+    for page in ("wishlist", "bag", "checkout", "orders", "confirmation/1"):
+        response = client.get("/" + page)
+        assert response.status_code == 200 and 'id="screen"' in response.text
+        assert 'class="hero"' not in response.text
+    from app.catalog import seed
+    before = client.get("/api/products").json()
+    seed()
+    assert len(before) >= 30
+    assert client.get("/api/products").json() == before
+    a, _ = buyer(client)
+    b, _ = buyer(client)
+    item = next(p for p in before if p["name"] == "Forest Ledger")
+    wishlist = f"/api/wishlist/{item['id']}"
+    for _ in range(2):
+        assert client.put(wishlist, headers=a).is_success
+    assert client.get("/api/wishlist", headers=a).json() == [item["id"]]
+    assert client.get("/api/wishlist", headers=b).json() == []
+    assert client.delete(wishlist, headers=a).is_success
+    assert client.get("/api/wishlist", headers=a).json() == []
+    cart_url = f"/api/cart/{item['id']}"
+    for quantity, fee in [(2, 0), (1, 4900)]:
+        quote = client.put(cart_url, json={"quantity":quantity}, headers=a).json()["pricing"]
+        assert quote["delivery_paise"] == fee
+        assert quote["total_paise"] == item["price_paise"]*quantity + fee
+    key = str(uuid4())
+    assert client.post("/api/orders", json={"request_id":key, "expected_total_paise":1}, headers=a).status_code == 409
+    order = client.post("/api/orders", json={"request_id":key, "expected_total_paise":quote["total_paise"]}, headers=a).json()
+    assert order["delivery_paise"] == 4900
+    assert order["total_paise"] == quote["total_paise"]
+    assert client.get("/api/orders", headers=a).json()[0] == order

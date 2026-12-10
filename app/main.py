@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.openapi.docs import get_swagger_ui_html
 from sqlalchemy import text
@@ -29,5 +30,14 @@ def health():
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
     return {"status":"ok"}
+
+@app.get("/wishlist", include_in_schema=False)
+@app.get("/bag", include_in_schema=False)
+@app.get("/checkout", include_in_schema=False)
+@app.get("/orders", include_in_schema=False)
+@app.get("/signin", include_in_schema=False)
+@app.get("/confirmation/{order_id:int}", include_in_schema=False)
+def shopping_page():
+    return FileResponse(Path(__file__).parent / "static" / "shopping.html")
 
 app.mount("/",StaticFiles(directory=Path(__file__).parent/"static",html=True))

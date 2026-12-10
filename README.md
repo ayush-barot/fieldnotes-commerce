@@ -8,7 +8,7 @@ The free demo may take 50 seconds or more to wake after inactivity.
 
 A full-stack e-commerce demo built with FastAPI and PostgreSQL, featuring a product catalog, JWT authentication, a shopping cart, checkout with stock validation, and order tracking.
 
-Fieldnotes is a working stationery store. Browse six seeded products, create an account, edit quantities, place a demo order and open order history. The storefront calls the same API exposed in Swagger. All prices are integer paise. Checkout records a demonstration purchase without taking payment.
+Fieldnotes is a working stationery store. Browse 30 stationery products, save favorites to your wishlist, and open dedicated bag, checkout, and order-history pages. Demo delivery costs ₹49 on item subtotals below ₹499 and is free from ₹499. The storefront calls the same API exposed in Swagger. All prices are integer paise. Checkout records a demonstration purchase without taking payment.
 
 ## Run locally with Docker Desktop
 
@@ -29,7 +29,7 @@ Fieldnotes is a working stationery store. Browse six seeded products, create an 
 
 ## Two-minute interview walkthrough
 
-- Open the collection, filter to Journals and select **Add to bag**. Register a demo account, change the quantity, and place a demo order. Open **View my orders** to show the receipt.
+- Open the collection, filter to Journals and select **Add to bag**. Register a demo account, change the quantity, then select **Continue to checkout** to review delivery and place a demo order. Open **View my orders** to show the receipt.
 - Open **API docs** and run `GET /api/products` to see the updated stock. Use `POST /api/auth/login`, copy the returned access token and paste it into Swagger's **Authorize** dialog. Run `GET /api/orders` to see the same order.
 - Open `app/shop.py` at `checkout`. A PostgreSQL row lock serializes changes to one customer's cart. Inventory rows are locked in product ID order. Stock deduction, order lines and cart clearing commit together. Each completed order stores a snapshot of the purchased names and prices.
 - Open `tests/test_store.py` to show a duplicate request producing one order, insufficient stock rolling back every line, and role-based status changes.
