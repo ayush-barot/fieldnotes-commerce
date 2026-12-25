@@ -6,9 +6,11 @@
 
 The free demo may take 50 seconds or more to wake after inactivity.
 
-A full-stack e-commerce demo built with FastAPI and PostgreSQL, featuring a product catalog, JWT authentication, a shopping cart, checkout with stock validation, and order tracking.
+Fieldnotes is a stationery storefront backed by **FastAPI and PostgreSQL**. Checkout locks inventory rows and checks stock in one transaction. Retrying the same checkout request with the same ID returns the original receipt.
 
-Fieldnotes is a working stationery store. Browse 30 stationery products, save favorites to your wishlist, and open dedicated bag, checkout, and order-history pages. Demo delivery costs ₹49 on item subtotals below ₹499 and is free from ₹499. The storefront calls the same API exposed in Swagger. All prices are integer paise. Checkout records a demonstration purchase without taking payment.
+[Walk through checkout](#two-minute-interview-walkthrough) · [Run the API tests](#api-tests) · [Explore the code](#repository-map)
+
+Browse 30 stationery products, save favorites to your wishlist, and open dedicated bag, checkout, and order-history pages. Demo delivery costs ₹49 on item subtotals below ₹499 and is free from ₹499. The storefront calls the same API exposed in Swagger. All prices are integer paise. Checkout records a demonstration purchase without taking payment.
 
 ## Run locally with Docker Desktop
 
